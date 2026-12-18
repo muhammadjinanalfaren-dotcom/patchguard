@@ -2,7 +2,7 @@ diff --git a/app/db.py b/app/db.py
 index 1111111..2222222 100644
 --- a/app/db.py
 +++ b/app/db.py
-@@ -1,5 +1,9 @@
+@@ -1,4 +1,7 @@
  import sqlite3
  
 +AWS_KEY = "AKIAIOSFODNN7EXAMPLE"
