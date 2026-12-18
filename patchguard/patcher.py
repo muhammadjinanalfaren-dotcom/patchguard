@@ -107,6 +107,13 @@ def _wrap_add(n: ast.AST) -> ast.AST:
     return n if isinstance(n, ast.Constant) else _quote(n)
 
 
+def _match_quote_style(new_text: str, original: str) -> str:
+    """ast.unparse prefers single quotes; keep the author's double quotes when it is safe."""
+    if '"' not in original:
+        return new_text
+    return re.sub(r"""(?<![\w'])(f?)'([^'"\\\n]*)'""", r'\1"\2"', new_text)
+
+
 def _fix_shell(f: Finding, tree, starts, edits):
     expr = f.data["expr"]
     if f.data["var"] and f.data["name_loads"][f.data["var"]] > 1:
@@ -127,7 +134,8 @@ def _fix_shell(f: Finding, tree, starts, edits):
     else:
         raise Unpatchable("only f-strings and + concatenation are auto-fixed")
     s, e = _span(starts, expr)
-    edits.append((s, e, ast.unparse(new), False))
+    original = f.data["source"].encode()[s:e].decode()
+    edits.append((s, e, _match_quote_style(ast.unparse(new), original), False))
     _ensure_import(tree, starts, "shlex", edits)
 
 

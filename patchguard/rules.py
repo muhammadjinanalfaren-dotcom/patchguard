@@ -173,6 +173,7 @@ def scan_source(path: str, source: str, only_lines: set[int] | None = None) -> l
         for f in v.findings:
             f.data["tree"] = tree
             f.data["name_loads"] = loads
+            f.data["source"] = source
         findings.extend(v.findings)
 
     for i, text in enumerate(source.splitlines(), start=1):
