@@ -21,7 +21,7 @@ def get_diff(args, root: Path) -> str:
         cmd = ["git", "diff", "HEAD"]
     out = subprocess.run(cmd, cwd=root, capture_output=True, text=True)
     if out.returncode != 0:
-        sys.exit(f"patchguard: {' '.join(cmd)} failed:\n{out.stderr.strip()}")
+        sys.exit(f"patchwright: {' '.join(cmd)} failed:\n{out.stderr.strip()}")
     return out.stdout
 
 
@@ -52,7 +52,7 @@ def collect(args, root: Path) -> tuple[list[FileReport], int]:
 
 def render(reports: list[FileReport], scanned: int) -> str:
     total = sum(len(r.findings) for r in reports)
-    out = [f"patchguard: {scanned} changed Python file(s) scanned, {total} issue(s) found"]
+    out = [f"patchwright: {scanned} changed Python file(s) scanned, {total} issue(s) found"]
     for r in reports:
         out.append(f"\n{r.path}")
         for f in r.findings:
@@ -103,7 +103,7 @@ def apply_patches(reports: list[FileReport], root: Path) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(
-        prog="patchguard",
+        prog="patchwright",
         description="Scan the lines a change adds for leaked secrets and common vulnerabilities, "
                     "and propose patches that are validated before they are shown.")
     src = p.add_mutually_exclusive_group()

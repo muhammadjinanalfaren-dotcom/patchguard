@@ -8,7 +8,7 @@ from pydantic import BaseModel
 from .service import scan_text
 
 WEB = Path(__file__).resolve().parent.parent / "web"
-app = FastAPI(title="PatchGuard AI", docs_url=None, redoc_url=None)
+app = FastAPI(title="Patchwright", docs_url=None, redoc_url=None)
 
 
 class ScanRequest(BaseModel):
