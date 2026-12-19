@@ -180,7 +180,7 @@ def scan_source(path: str, source: str, only_lines: set[int] | None = None) -> l
         for s in scan_line(AddedLine(path, i, text)):
             findings.append(Finding(
                 path, i, "hardcoded_secret", "high",
-                f"A {s.kind} is committed in source ({s.masked}). Anyone with repo access can use it; "
+                f"{s.kind} committed in source ({s.masked}). Anyone with repo access can use it; "
                 "rotate it and load it from the environment instead.",
                 "env_var" if tree is not None else None, {i},
                 {"matched": s.matched, "secret_kind": s.kind, "tree": tree},
