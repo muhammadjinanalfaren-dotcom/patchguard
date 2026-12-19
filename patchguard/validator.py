@@ -18,6 +18,8 @@ def _git_roundtrip(path: str, original: str, patch: str, fixed: str) -> bool | N
     try:
         with tempfile.TemporaryDirectory() as d:
             target = Path(d) / path
+            if not target.resolve().is_relative_to(Path(d).resolve()):
+                return False
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(original)
             run = lambda *a: subprocess.run(["git", "apply", *a], input=patch, text=True,

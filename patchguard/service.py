@@ -1,5 +1,6 @@
 """Framework-free service layer: the web API and any other front end call this."""
 import ast
+import re
 from io import StringIO
 
 from .cli import display_patch
@@ -7,6 +8,14 @@ from .pipeline import FileReport, process_file
 
 MAX_CHARS = 200_000
 SAMPLE_NAME = "pasted.py"
+_SAFE_PATH = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_./-]*$")
+
+
+def _safe_path(path: str) -> str:
+    """Names come from untrusted input and end up on disk, so only plain relative paths pass."""
+    if not _SAFE_PATH.match(path) or ".." in path.split("/") or len(path) > 200:
+        raise ValueError(f"Unsupported file name in input: {path[:60]!r}")
+    return path
 
 
 def _looks_like_diff(text: str) -> bool:
@@ -32,7 +41,7 @@ def _rebuild_from_diff(text: str) -> list[tuple[str, str, set[int]]]:
                         added.add(ln.target_line_no)
         if lines:
             body = "\n".join(lines.get(i, "") for i in range(1, max(lines) + 1)) + "\n"
-            out.append((pf.path, body, added))
+            out.append((_safe_path(pf.path), body, added))
     return out
 
 
@@ -69,7 +78,8 @@ def scan_text(text: str, filename: str = SAMPLE_NAME) -> dict:
         if not jobs:
             raise ValueError("No changed .py files found in that diff.")
     else:
-        mode, jobs = "file", [(filename if filename.endswith(".py") else SAMPLE_NAME, text, None)]
+        name = filename if _SAFE_PATH.match(filename) and ".." not in filename.split("/") else SAMPLE_NAME
+        mode, jobs = "file", [(name if name.endswith(".py") else SAMPLE_NAME, text, None)]
 
     files, notes_all = [], []
     for path, source, touched in jobs:

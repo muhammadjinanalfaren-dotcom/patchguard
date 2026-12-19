@@ -57,3 +57,24 @@ def test_empty_and_oversized_input_are_rejected():
         except ValueError:
             continue
         raise AssertionError("expected ValueError")
+
+
+def test_path_traversal_in_a_diff_is_rejected():
+    evil = NEW_FILE_DIFF.replace("b/app/new.py", "b/../../tmp/evil.py")
+    try:
+        scan_text(evil)
+    except ValueError as e:
+        assert "Unsupported file name" in str(e)
+        return
+    raise AssertionError("expected ValueError")
+
+
+def test_validator_refuses_to_write_outside_its_temp_dir():
+    from pathlib import Path
+
+    from patchguard.validator import _git_roundtrip
+
+    outside = Path("/tmp/patchguard_escape_test.py")
+    outside.unlink(missing_ok=True)
+    assert _git_roundtrip("../patchguard_escape_test.py", "x = 1\n", "", "x = 2\n") is False
+    assert not outside.exists()
