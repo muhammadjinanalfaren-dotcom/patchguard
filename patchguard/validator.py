@@ -27,8 +27,8 @@ def _git_roundtrip(path: str, original: str, patch: str, fixed: str) -> bool | N
             if run("--check").returncode != 0 or run().returncode != 0:
                 return False
             return target.read_text() == fixed
-    except FileNotFoundError:
-        return None
+    except (OSError, NotImplementedError, RuntimeError):
+        return None  # no git/subprocess here (e.g. in the browser): report n/a, not a failure
 
 
 def validate(path: str, original: str, fixed: str, patch: str, expected_remaining: int) -> Validation:

@@ -86,14 +86,14 @@ footer{border-top:1px solid var(--line);padding:28px 0 48px;color:var(--mute);fo
 <label class="k" for="src" style="color:var(--mute)">Python code or unified diff</label>
 <textarea id="src" wrap="off" spellcheck="false" placeholder="Paste a Python file, or the output of git diff"></textarea>
 <div class="row"><button class="pill" id="go">Scan</button><button class="pill ghost" id="sample" type="button">Load sample</button></div>
-<p class="k" style="color:var(--mute);margin-top:16px;font-size:11px;letter-spacing:.1em">Nothing is stored. No code leaves this server, and no AI model is called.</p>
+<p class="k" id="priv" style="color:var(--mute);margin-top:16px;font-size:11px;letter-spacing:.1em">Nothing is stored. No code leaves this server, and no AI model is called.</p>
 </div>
 <div class="card" id="out" aria-live="polite"><p style="margin:0;color:var(--mute)">Results appear here. Try the sample to see a secret, a SQL injection, a shell command and an unsafe YAML load fixed in one pass.</p></div>
 </div>
 <section class="how">
 <div><b>01 / READ</b><p>Only the lines a change adds are examined, so old code is not your problem in this review.</p></div>
 <div><b>02 / FIX</b><p>Known-safe recipes rewrite the code. When the shape is risky to guess, the tool says so instead.</p></div>
-<div><b>03 / PROVE</b><p>Every patch must parse, apply with git, and pass a re-scan. Otherwise it is withheld.</p></div>
+<div><b>03 / PROVE</b><p id="prove">Every patch must parse, apply with git, and pass a re-scan. Otherwise it is withheld.</p></div>
 </section>
 </main>
 <footer><div class="wrap">PatchGuard AI. Secrets are masked on screen; the CLI's <code>--apply</code> changes your files.</div></footer>
@@ -142,15 +142,46 @@ function render(d){
         pre.append(el('div',c,l||' '))}); out.append(pre)}
   });
 }
+let pyReady = null;
+function loadPy(){
+  if(!pyReady) pyReady = (async()=>{
+    const py = await loadPyodide();
+    await py.loadPackage('micropip');
+    await py.runPythonAsync("import micropip\nawait micropip.install('unidiff')");
+    const files = await (await fetch('pg_bundle.json')).json();
+    py.FS.mkdirTree('/pg/patchguard');
+    for(const [n,c] of Object.entries(files)) py.FS.writeFile('/pg/patchguard/'+n, c);
+    py.runPython("import sys\nsys.path.insert(0, '/pg')");
+    return py;
+  })();
+  return pyReady;
+}
+async function scanStatic(text){
+  const py = await loadPy();
+  py.globals.set('INPUT', text);
+  const out = py.runPython(
+"import json\nfrom patchguard.service import scan_text\ntry:\n    _r = json.dumps({'ok': True, 'data': scan_text(INPUT)})\nexcept ValueError as e:\n    _r = json.dumps({'ok': False, 'detail': str(e)})\n_r");
+  return JSON.parse(out);
+}
 async function scan(){
   const go=$('#go'), out=$('#out'); go.disabled=true; go.textContent='Scanning';
   try{
-    const r=await fetch('/api/scan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:$('#src').value})});
-    const d=await r.json();
-    if(!r.ok){out.replaceChildren(el('p','err',d.detail||'Something went wrong.'));return}
+    let d, ok;
+    if(window.PG_STATIC){
+      if(!pyReady) out.replaceChildren(el('p','','Loading the Python engine in your browser (about 10 MB, first scan only)...'));
+      const r = await scanStatic($('#src').value); ok = r.ok; d = r.ok ? r.data : {detail:r.detail};
+    } else {
+      const r = await fetch('/api/scan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:$('#src').value})});
+      d = await r.json(); ok = r.ok;
+    }
+    if(!ok){out.replaceChildren(el('p','err',d.detail||'Something went wrong.'));return}
     render(d);
-  }catch(e){out.replaceChildren(el('p','err','Could not reach the server. Try again in a moment.'))}
+  }catch(e){out.replaceChildren(el('p','err', window.PG_STATIC ? 'Could not start the in-browser engine: '+e.message : 'Could not reach the server. Try again in a moment.'))}
   finally{go.disabled=false; go.textContent='Scan'}
+}
+if(window.PG_STATIC){
+  $('#priv').textContent = 'Runs entirely in your browser. Your code is never uploaded. No AI model is called.';
+  $('#prove').textContent = 'Every patch must parse and pass a re-scan. The command-line version also checks that it applies cleanly with git.';
 }
 $('#go').addEventListener('click',scan);
 $('#sample').addEventListener('click',()=>{$('#src').value=SAMPLE; scan()});
