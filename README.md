@@ -1,62 +1,121 @@
 # Patchwright
 
-Scans the lines a change adds for leaked secrets and common vulnerabilities, and returns patches that are validated before you see them.
+**Review a code change before it merges.** Patchwright scans added Python lines for hardcoded secrets and selected security issues, proposes conservative fixes, and validates a patch before marking it ready.
 
-Built for GenHacks 2026.
+[**Try the live browser demo**](https://muhammadjinanalfaren-dotcom.github.io/patchwright/) · [Source code](https://github.com/muhammadjinanalfaren-dotcom/patchwright)
 
-**Live demo (runs in your browser, nothing is uploaded):** https://muhammadjinanalfaren-dotcom.github.io/patchwright/
+> The scanner is rule-based and deterministic. It does not call an AI model in the shipped scan-and-fix flow.
 
-## What it finds, and how it fixes it
+## What it checks
 
-| Finding | Fix it proposes |
-|---|---|
-| Hardcoded secret (keys, tokens, high-entropy credentials) | Moves it to an environment variable |
-| SQL injection (string-built queries) | Parameterized query |
-| Shell command injection (`os.system`, `subprocess` with `shell=True`) | Wraps values in `shlex.quote` |
-| Unsafe `yaml.load` | `yaml.safe_load` |
-| `pickle.loads` and similar | Reported only: it needs a human decision |
+| Finding | Current behavior |
+| --- | --- |
+| Hardcoded secrets and high-entropy credentials | Masks detected values in displayed output; can propose moving an assignment to an environment variable |
+| SQL injection patterns | Can propose parameterized queries for supported source shapes |
+| Shell command construction | Can propose quoting values for supported `os.system` / `subprocess` patterns |
+| Unsafe YAML loading | Can replace supported `yaml.load` calls with `yaml.safe_load` |
+| Unsafe deserialization such as `pickle.loads` | Reports the issue for human review; does not invent an automatic fix |
 
-When a fix would be a guess (for example `LIKE '%' + x + '%'`), Patchwright says "needs review" instead of inventing one.
+Coverage is intentionally limited. This is a lightweight review aid, not a complete security scanner or a substitute for code review, tests, or a dedicated SAST tool. Only changed/added lines are considered when scanning a diff.
 
-## Why you can trust a patch
+## How patch validation works
 
-A patch is shown only if all of these pass, otherwise it is withheld:
+A proposed patch is marked ready only when the validator confirms:
 
-1. The fixed file parses as valid Python.
-2. The patch applies with `git apply` and reproduces the exact fixed file.
-3. A re-scan of the fixed file finds nothing new.
+1. The resulting Python source parses.
+2. The patch applies cleanly with `git apply` and recreates the expected fixed file (CLI/server environment).
+3. A re-scan finds no unexpected additional findings.
 
-Secrets are masked in everything printed to the screen, so screenshots and PR comments never leak them. Only lines the change adds are examined.
+If a safe transformation cannot be determined, the finding stays in **needs review**. In the browser-only GitHub Pages demo, the Git round-trip check is unavailable and is reported as `n/a`; syntax and re-scan checks still run. The CLI and self-hosted API can perform the Git check when Git is installed.
 
-## Try it
+## Quick start
 
-    git clone https://github.com/muhammadjinanalfaren-dotcom/patchwright
-    cd patchwright
-    python -m venv .venv && source .venv/bin/activate
-    pip install -r requirements.txt pytest
-    python -m pytest -q
+Requires Python 3.10+ and Git.
 
-Demo on a throwaway repo with an uncommitted "pull request" that adds real vulnerabilities:
+```bash
+git clone https://github.com/muhammadjinanalfaren-dotcom/patchwright.git
+cd patchwright
 
-    bash scripts/make_demo_repo.sh /tmp/demo-repo
-    python -m patchguard --root /tmp/demo-repo
-    python -m patchguard --root /tmp/demo-repo --apply
-    python -m patchguard --root /tmp/demo-repo
+python -m venv .venv
+# macOS / Linux
+source .venv/bin/activate
+# Windows PowerShell: .venv\Scripts\Activate.ps1
 
-Other inputs: `--staged`, `--base origin/main` (like a pull request), `--diff FILE`, `--json`.
+python -m pip install -r requirements-dev.txt
+python -m pytest -q
+```
 
-Web demo:
+## Scan a repository
 
-    uvicorn patchguard.web:app --port 8000
+Run these commands from the repository you want to review:
 
-## How it is built
+```bash
+# Scan unstaged changes against HEAD
+python -m patchguard --root /path/to/repo
 
-Rule engine on Python's `ast` plus regex and entropy checks (no model is called, so it is deterministic and works offline), a template patcher that edits exact source spans, and the validator above. The Python package folder is still named `patchguard`. `scripts/build_pages.py` builds a version where the same engine runs inside the browser.
+# Scan staged changes
+python -m patchguard --root /path/to/repo --staged
 
-## Limits
+# Compare a branch with its merge base (PR-style)
+python -m patchguard --root /path/to/repo --base origin/main
 
-Python only. Four vulnerability classes plus secrets. `patchguard/analyzer.py` is an unfinished prototype of an optional LLM review layer and is not part of the shipped flow.
+# Read a unified diff from a file or stdin
+python -m patchguard --root /path/to/repo --diff changes.patch
+git diff origin/main...HEAD | python -m patchguard --root /path/to/repo --diff -
+
+# Machine-readable output
+python -m patchguard --root /path/to/repo --json
+
+# Apply only patches that passed validation
+python -m patchguard --root /path/to/repo --apply
+```
+
+The CLI scans changed `.py` files. Review the proposed diff before committing or deploying any change.
+
+## Run the web interface locally
+
+```bash
+uvicorn patchguard.web:app --host 127.0.0.1 --port 8000
+```
+
+Then open [http://127.0.0.1:8000](http://127.0.0.1:8000). The self-hosted API receives submitted source text for processing. Do not expose an instance publicly without adding appropriate authentication, rate limiting, and deployment controls.
+
+## Live demo and privacy
+
+The GitHub Pages demo runs the Python scanner in the browser using Pyodide. The pasted code is processed client-side and is not sent to a Patchwright backend. The first scan downloads the browser runtime and may take a little longer.
+
+The separate self-hosted FastAPI interface sends the submitted text to the server running that instance. These are different deployment modes; check which one you are using before pasting sensitive code.
+
+## Project structure
+
+- `patchguard/` — scanner, rules, patch generation, validation, CLI, and web API.
+- `web/` — browser interface.
+- `docs/` — generated GitHub Pages build; regenerate it with `python scripts/build_pages.py`.
+- `tests/` — automated tests for parsing, detection, patching, validation, and service behavior.
+- `scripts/` — demo repository and GitHub Pages build helpers.
+
+The Python package is currently named `patchguard`; the project/repository name is **Patchwright**.
+
+## Known limitations
+
+- Python source only; the rule set covers selected patterns, not every vulnerability.
+- Static rules can produce false positives and can miss issues outside their patterns.
+- Automatic fixes are limited to recognized code shapes. A syntactically valid patch is not proof that application behavior is correct.
+- The optional `patchguard/analyzer.py` file is an experimental LLM prototype. It is not wired into the shipped scan flow and is not required to run the scanner.
+- The GitHub Pages build cannot run the Git-based patch round-trip check in the browser.
+
+## Development
+
+Install test and runtime dependencies with `python -m pip install -r requirements-dev.txt`, then run `python -m pytest -q`.
+
+To rebuild the static demo after changing `web/index.html` or the Python engine:
+
+```bash
+python scripts/build_pages.py
+```
+
+Commit the generated `docs/` output together with the source change so GitHub Pages stays in sync.
 
 ## License
 
-MIT
+MIT. See [LICENSE](LICENSE).
